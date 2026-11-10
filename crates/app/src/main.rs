@@ -188,10 +188,7 @@ fn build_backends(cfg: &Config, app_start_time: std::time::Instant) -> Vec<Box<d
                     .stale_after_secs
                     .filter(|&s| s > 0)
                     .map(StdDuration::from_secs);
-                let grace_period = b
-                    .staleness_grace_period_secs
-                    .filter(|&s| s > 0)
-                    .map(StdDuration::from_secs);
+                let grace_period = b.startup_grace();
                 if let Some(url) = &b.url {
                     backends.push(Box::new(
                         IcsBackend::from_url(b.id.clone(), url.clone())
@@ -469,6 +466,25 @@ fn spawn_poller(cfg: Config, events: EventSnapshot, issues: IssueSnapshot) {
                             }
                             Err(e) => {
                                 let msg = e.to_string();
+                                let elapsed = app_start_time.elapsed();
+                                if cfg
+                                    .backends
+                                    .iter()
+                                    .find(|b| b.id == id)
+                                    .is_some_and(|b| b.in_startup_grace(elapsed))
+                                {
+                                    // Boot-time failures (exporter not run yet, session
+                                    // still warming up) stay silent until grace expires.
+                                    tracing::info!(
+                                        "backend '{id}' fetch failed during startup grace \
+                                         ({}s elapsed), not notifying: {msg}",
+                                        elapsed.as_secs()
+                                    );
+                                    if let Some(evs) = last_good.get(id) {
+                                        all.extend(evs.iter().cloned());
+                                    }
+                                    continue;
+                                }
                                 tracing::warn!("backend '{id}' fetch failed: {msg}");
                                 let is_new = last_error.get(id) != Some(&msg);
                                 if is_new {

@@ -78,10 +78,10 @@ impl IcsBackend {
         self
     }
 
-    /// Opt in to grace period: suppress staleness warnings for this many seconds
-    /// after initialization, allowing an external exporter time to run on boot
-    /// before checks activate. When the grace period expires, an immediate
-    /// export run is triggered.
+    /// Opt in to grace period: suppress all staleness warnings, including
+    /// exporter-reported failures, for this long after initialization. Cached
+    /// events remain available while the exporter gets time to recover on boot.
+    /// When the grace period expires, an immediate export run is triggered.
     pub fn with_grace_period(mut self, grace_period: Option<StdDuration>) -> Self {
         self.grace_period = grace_period;
         self
@@ -124,8 +124,7 @@ impl IcsBackend {
     ///
     /// Grace period behavior:
     /// - If `grace_period` is set and elapsed time < grace period:
-    ///   - Explicit exporter failure (sidecar ok:false) still raises error
-    ///   - Otherwise, suppress staleness check and return Ok (give exporter time to run)
+    ///   - Suppress all staleness checks, including sidecar failures
     /// - When grace period expires (elapsed >= grace period):
     ///   - Trigger an immediate export run (once)
     ///   - Then perform normal staleness checks
@@ -133,6 +132,10 @@ impl IcsBackend {
     /// Prefers the exporter-written `<file>.status.json` sidecar (authoritative
     /// reason for the last attempt) and falls back to the file's mtime.
     fn check_staleness(&self) -> Result<(), BackendError> {
+        self.check_staleness_with_export(trigger_export)
+    }
+
+    fn check_staleness_with_export(&self, export: impl FnOnce(&str)) -> Result<(), BackendError> {
         let Some(stale_after) = self.stale_after else {
             return Ok(());
         };
@@ -145,23 +148,13 @@ impl IcsBackend {
         // Check if we're still within the grace period
         if let Some(grace) = self.grace_period {
             if elapsed < grace {
-                // Grace period active: only raise error if sidecar explicitly shows failure
-                if let Some(status) = read_export_status(path) {
-                    if !status.ok {
-                        return Err(BackendError::Stale(
-                            status
-                                .message
-                                .unwrap_or_else(|| "last export attempt failed".to_string()),
-                        ));
-                    }
-                }
-                // No explicit failure: suppress staleness check during grace period
+                // Boot-time failures can recover on the next exporter run.
                 return Ok(());
             } else {
                 // Grace period just expired: trigger export if not already done
                 if !self.grace_period_export_triggered.swap(true, Ordering::SeqCst) {
                     // We were the first to set it to true, so trigger export
-                    trigger_export(&self.id);
+                    export(&self.id);
                 }
             }
         }
@@ -666,24 +659,58 @@ END:VCALENDAR\r
         cleanup(&path);
     }
 
-    #[test]
-    fn grace_period_active_explicit_failure_still_errors() {
+    #[tokio::test]
+    async fn grace_period_suppresses_export_failure_and_preserves_events() {
         let path = temp_ics_path("grace-explicit-fail");
         cleanup(&path);
         std::fs::write(&path, SAMPLE).unwrap();
         write_sidecar(
             &path,
-            r#"{"ok":false,"timestamp":"2026-01-01T00:00:00Z","message":"auth failed"}"#,
+            &format!(
+                r#"{{"ok":false,"timestamp":"{}","message":"auth failed"}}"#,
+                Utc::now().to_rfc3339()
+            ),
         );
 
         let backend = IcsBackend::from_file("acct", &path)
             .with_stale_after(Some(StdDuration::from_secs(2700)))
             .with_grace_period(Some(StdDuration::from_secs(60)));
-        // Even within grace period, explicit export failure should error
-        match backend.check_staleness() {
+        assert!(backend
+            .check_staleness_with_export(|_| panic!("export triggered during grace"))
+            .is_ok());
+        let (ws, we) = window();
+        let events = backend.fetch_events(ws, we).await.unwrap();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].title, "Standup");
+        // Persisted failures from before startup, including older sidecar formats,
+        // must not bypass grace either.
+        for status in [
+            r#"{"ok":false,"timestamp":"2026-01-01T00:00:00Z","message":"old failure"}"#,
+            r#"{"ok":false,"message":"failure without timestamp"}"#,
+        ] {
+            write_sidecar(&path, status);
+            assert!(backend.fetch_events(ws, we).await.is_ok());
+        }
+        assert!(!backend.grace_period_export_triggered.load(Ordering::Relaxed));
+        cleanup(&path);
+    }
+
+    #[test]
+    fn grace_period_expiry_reports_persistent_export_failure() {
+        let path = temp_ics_path("grace-persistent-fail");
+        cleanup(&path);
+        std::fs::write(&path, SAMPLE).unwrap();
+        write_sidecar(&path, r#"{"ok":false,"message":"auth failed"}"#);
+        let backend = IcsBackend::from_file("acct", &path)
+            .with_stale_after(Some(StdDuration::from_secs(2700)))
+            .with_grace_period(Some(StdDuration::from_secs(60)))
+            .with_app_start_time(std::time::Instant::now() - StdDuration::from_secs(60));
+        let exports = std::cell::Cell::new(0);
+        match backend.check_staleness_with_export(|_| exports.set(exports.get() + 1)) {
             Err(BackendError::Stale(msg)) => assert_eq!(msg, "auth failed"),
             other => panic!("expected Stale error, got {other:?}"),
         }
+        assert_eq!(exports.get(), 1);
         cleanup(&path);
     }
 
@@ -696,21 +723,55 @@ END:VCALENDAR\r
         let old = std::time::SystemTime::now() - StdDuration::from_secs(3600);
         std::fs::File::open(&path).unwrap().set_modified(old).unwrap();
 
-        // Create backend with expired grace period (0 secs, so already expired)
+        // Use an elapsed grace period without sleeping or calling real systemd.
         let backend = IcsBackend::from_file("acct", &path)
             .with_stale_after(Some(StdDuration::from_secs(2700)))
-            .with_grace_period(Some(StdDuration::from_secs(0)))
-            .with_app_start_time(std::time::Instant::now() - StdDuration::from_secs(1));
-        // Grace period is expired, so check_staleness should have tried to trigger export
-        // The export won't actually run (systemctl won't be available in test), but
-        // the export_triggered flag should be set to prevent re-triggering
-        let result1 = backend.check_staleness();
-        let result2 = backend.check_staleness();
+            .with_grace_period(Some(StdDuration::from_secs(60)))
+            .with_app_start_time(std::time::Instant::now() - StdDuration::from_secs(60));
+        let exports = std::cell::Cell::new(0);
+        let export = |id: &str| {
+            assert_eq!(id, "acct");
+            exports.set(exports.get() + 1);
+        };
+        let result1 = backend.check_staleness_with_export(export);
+        let result2 = backend.check_staleness_with_export(export);
         // Both calls should return Stale (export triggering doesn't suppress the error)
         assert!(matches!(result1, Err(BackendError::Stale(_))));
         assert!(matches!(result2, Err(BackendError::Stale(_))));
         // Verify that export_triggered flag was set (it only tries once)
         assert!(backend.grace_period_export_triggered.load(Ordering::Relaxed));
+        assert_eq!(exports.get(), 1);
+        cleanup(&path);
+    }
+
+    #[test]
+    fn grace_period_expiry_rechecks_status_after_export() {
+        let path = temp_ics_path("grace-retry");
+        cleanup(&path);
+        std::fs::write(&path, SAMPLE).unwrap();
+        write_sidecar(&path, r#"{"ok":false,"message":"boot failure"}"#);
+        let backend = IcsBackend::from_file("acct", &path)
+            .with_stale_after(Some(StdDuration::from_secs(2700)))
+            .with_grace_period(Some(StdDuration::from_secs(60)))
+            .with_app_start_time(std::time::Instant::now() - StdDuration::from_secs(60));
+
+        assert!(backend
+            .check_staleness_with_export(|_| {
+                write_sidecar(
+                    &path,
+                    &format!(r#"{{"ok":true,"timestamp":"{}"}}"#, Utc::now().to_rfc3339()),
+                );
+            })
+            .is_ok());
+        assert!(backend
+            .check_staleness_with_export(|_| panic!("export triggered twice"))
+            .is_ok());
+
+        write_sidecar(&path, r#"{"ok":false,"message":"auth failed"}"#);
+        match backend.check_staleness_with_export(|_| panic!("export triggered twice")) {
+            Err(BackendError::Stale(msg)) => assert_eq!(msg, "auth failed"),
+            other => panic!("expected Stale error, got {other:?}"),
+        }
         cleanup(&path);
     }
 }

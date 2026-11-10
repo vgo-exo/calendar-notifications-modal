@@ -78,11 +78,13 @@ pub struct BackendConfig {
     /// files you only edit by hand.
     #[serde(default)]
     pub stale_after_secs: Option<u64>,
-    /// Opt-in grace period (for `type = "ics"` with `stale_after_secs` set):
-    /// suppress staleness warnings for this many seconds after the daemon starts,
-    /// allowing the exporter (e.g. systemd timer with `OnBootSec=2min`) time to
-    /// run before checks activate. When the grace period expires, an immediate
-    /// export run is triggered. Unset or `0` disables the grace period.
+    /// Opt-in startup grace period (for `type = "ics"`): for this many seconds
+    /// after the daemon starts, fetch failures of this backend (staleness,
+    /// exporter-reported failures, missing/unreadable file, ...) are only
+    /// logged — no desktop notification and no warning banner — giving an
+    /// external exporter time to run on boot. With `stale_after_secs` set, an
+    /// immediate export run is also triggered when the grace period expires.
+    /// Unset or `0` disables the grace period.
     #[serde(default)]
     pub staleness_grace_period_secs: Option<u64>,
     /// Azure application (client) ID (for `type = "msgraph"`).
@@ -99,6 +101,23 @@ pub struct BackendConfig {
     /// Calendar id to read (for `type = "google"`), defaults to `primary`.
     #[serde(default)]
     pub calendar_id: Option<String>,
+}
+
+impl BackendConfig {
+    /// Effective startup grace period, if configured for this backend.
+    pub fn startup_grace(&self) -> Option<Duration> {
+        if self.kind != "ics" {
+            return None;
+        }
+        self.staleness_grace_period_secs
+            .filter(|&s| s > 0)
+            .map(Duration::from_secs)
+    }
+
+    /// Whether fetch failures must stay silent `elapsed` after daemon start.
+    pub fn in_startup_grace(&self, elapsed: Duration) -> bool {
+        self.startup_grace().is_some_and(|grace| elapsed < grace)
+    }
 }
 
 impl Default for Config {
@@ -291,5 +310,38 @@ file = "/tmp/test.ics"
         assert_eq!(cfg.meeting_browsers.teams, None);
         assert_eq!(cfg.meeting_browsers.googlemeet, None);
         assert_eq!(cfg.meeting_browsers.zoom, None);
+    }
+
+    #[test]
+    fn startup_grace_applies_only_to_configured_ics_backends() {
+        let cfg: Config = toml::from_str(
+            r#"
+[[backends]]
+type = "ics"
+id = "work"
+file = "/tmp/work.ics"
+stale_after_secs = 2700
+staleness_grace_period_secs = 60
+
+[[backends]]
+type = "ics"
+id = "disabled"
+file = "/tmp/other.ics"
+staleness_grace_period_secs = 0
+
+[[backends]]
+type = "msgraph"
+id = "outlook"
+client_id = "x"
+staleness_grace_period_secs = 60
+"#,
+        )
+        .unwrap();
+        let work = &cfg.backends[0];
+        assert!(work.in_startup_grace(Duration::from_secs(0)));
+        assert!(work.in_startup_grace(Duration::from_secs(59)));
+        assert!(!work.in_startup_grace(Duration::from_secs(60)));
+        assert!(!cfg.backends[1].in_startup_grace(Duration::ZERO));
+        assert!(!cfg.backends[2].in_startup_grace(Duration::ZERO));
     }
 }

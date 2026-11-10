@@ -71,6 +71,7 @@ file = "/home/<you>/.local/share/calendar-notifications-modal/work.ics"
 # Surface a stuck export (e.g. an expired login session) as a warning instead
 # of silently serving a stale file — see "Failure detection" below.
 stale_after_secs = 2700  # 45 min; the timer below runs every 15 min
+staleness_grace_period_secs = 180  # Give the exporter time to recover at startup
 ```
 
 Optionally force an immediate run:
@@ -111,7 +112,7 @@ and adjust `harvest.js`.
 
 A failed run (not logged in, expired session, or an unexpected error) leaves
 `work.ics` untouched — there'd otherwise be no error at all, just silently
-stale data. Two independent layers surface it:
+stale data. The daemon is the sole source of failure notifications:
 
 - **`work.ics.status.json`**: `export.js` writes this sidecar on *every* run
   (`{ ok, timestamp, message }`), recording exactly what happened last. If
@@ -119,10 +120,19 @@ stale data. Two independent layers surface it:
   sidecar and shows the warning banner / desktop notification with the exact
   reason (e.g. "session expired — run: npm run login") instead of guessing
   from the file's mtime.
-- **Instant systemd alert**: `calendar-notifications-owa-export.service` has
-  `OnFailure=calendar-notifications-owa-export-alert.service`, which fires a
-  `notify-send` popup the moment a run exits non-zero — independent of the
-  daemon, so it still works even if the daemon isn't running.
+- **Startup grace period**: with `staleness_grace_period_secs` set, the daemon
+  suppresses all failure notifications and warnings for this backend
+  (staleness, explicit exporter failures, missing/unreadable file) until that
+  many seconds after it starts; they are only logged. Cached events still produce normal
+  reminders. On the first poll at or after expiry, it requests one immediate
+  export, then checks the latest status. Persistent failures are reported;
+  transient boot failures that recovered do not produce failure/recovery popups.
+
+The exporter no longer sends independent systemd failure popups, which bypassed
+the grace period and duplicated the daemon's notifications. When the daemon is
+stopped, failures remain visible in the journal and status sidecar. Existing
+installations should re-run `./install-phase2.sh` to replace the exporter unit
+and remove the legacy alert unit, then restart the updated daemon.
 
 ## Limitations
 
@@ -141,4 +151,3 @@ stale data. Two independent layers surface it:
 | `playwright/export.js` | Headless export run, writes `.ics` directly |
 | `playwright/install-phase2.sh` | npm install + systemd timer setup |
 | `playwright/calendar-notifications-owa-export.service` / `.timer` | systemd **user** oneshot + timer |
-| `playwright/calendar-notifications-owa-export-alert.service` | Instant `notify-send` alert on export failure (`OnFailure=`) |

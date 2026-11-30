@@ -126,8 +126,9 @@ See [SNAP_INSTALL.md](SNAP_INSTALL.md) for detailed snap installation guide.
 ```
 
 This builds the release binary, installs it to `~/.local/bin`, installs the
-systemd **user** unit, imports the graphical-session environment, and enables
-the service. On first run a sample config is written if none exists.
+systemd **user** unit and GNOME desktop icon, imports the graphical-session
+environment, and enables the service. On first run a sample config is written
+if none exists.
 
 Manage it with:
 

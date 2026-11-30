@@ -9,6 +9,7 @@ The snap package provides:
 - **Auto-generated configuration** on first run
 - **Automatic startup** with your graphical session (on boot)
 - **Sandboxed execution** with appropriate permissions
+- **GNOME window icon** matching the app's GTK application ID
 
 ## Building the Snap
 
@@ -203,6 +204,7 @@ This drops you into a build environment shell where you can test changes.
 ## Files Included
 
 - `snapcraft.yaml` - Main snap configuration
+- `packaging/com.github.calendar_notifications_modal.desktop` and its AppStream metadata/icon - GNOME window identity
 - `snap/local/config-template.toml` - Default configuration template
 - `snap/local/start-daemon.sh` - Daemon startup wrapper
 - `snap/local/calendar-notifications-modal-wrapper.sh` - CLI wrapper

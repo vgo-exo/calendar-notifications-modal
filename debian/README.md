@@ -54,6 +54,9 @@ sudo apt --fix-broken install  # If dependencies are missing
 The package installs:
 - `/usr/bin/calendar-notifications-modal` - Main binary
 - `/usr/lib/systemd/user/calendar-notifications-modal.service` - Systemd user service
+- `/usr/share/applications/com.github.calendar_notifications_modal.desktop` - GNOME application identity
+- `/usr/share/icons/hicolor/scalable/apps/com.github.calendar_notifications_modal.svg` - Application icon
+- `/usr/share/metainfo/com.github.calendar_notifications_modal.metainfo.xml` - AppStream metadata
 - `/usr/share/calendar-notifications-modal/config-template.toml` - Default config template
 - `/usr/share/doc/calendar-notifications-modal/` - Documentation
 

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.github.calendar_notifications_modal</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Calendar Notifications Modal</name>
+  <summary>Upcoming calendar event reminders</summary>
+  <url type="homepage">https://github.com/vgo-exo/calendar-notifications-modal</url>
+  <description>
+    <p>Tracks events from configured calendars and presents a desktop reminder when they are due. Reminders can be dismissed, snoozed, or used to join supported online meetings.</p>
+  </description>
+  <launchable type="desktop-id">com.github.calendar_notifications_modal.desktop</launchable>
+</component>

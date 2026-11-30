@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Calendar Notifications Modal
+Comment=Upcoming calendar event reminders
+Exec=calendar-notifications-modal
+Icon=com.github.calendar_notifications_modal
+Terminal=false
+Categories=Office;Calendar;
+StartupWMClass=com.github.calendar_notifications_modal
+NoDisplay=true

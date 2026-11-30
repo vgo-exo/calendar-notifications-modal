@@ -31,6 +31,9 @@ dpkg -c calendar-notifications-modal_*.deb
 Verify the following files are included:
 - [ ] `/usr/bin/calendar-notifications-modal` (755)
 - [ ] `/usr/lib/systemd/user/calendar-notifications-modal.service` (644)
+- [ ] `/usr/share/applications/com.github.calendar_notifications_modal.desktop` (644)
+- [ ] `/usr/share/icons/hicolor/scalable/apps/com.github.calendar_notifications_modal.svg` (644)
+- [ ] `/usr/share/metainfo/com.github.calendar_notifications_modal.metainfo.xml` (644)
 - [ ] `/usr/share/calendar-notifications-modal/config-template.toml` (644)
 - [ ] `/usr/share/doc/calendar-notifications-modal/README.md`
 - [ ] `/usr/share/doc/calendar-notifications-modal/examples/config.example.toml`

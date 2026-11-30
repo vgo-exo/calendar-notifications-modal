@@ -6,6 +6,7 @@ BIN_NAME="calendar-notifications-modal"
 PREFIX="${PREFIX:-$HOME/.local}"
 BIN_DIR="$PREFIX/bin"
 UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}"
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
@@ -15,6 +16,14 @@ echo ">> Building release binary..."
 echo ">> Installing binary to $BIN_DIR"
 mkdir -p "$BIN_DIR"
 install -m 0755 "$repo_root/target/release/$BIN_NAME" "$BIN_DIR/$BIN_NAME"
+
+echo ">> Installing GNOME desktop entry and icon to $DATA_DIR"
+install -Dm 0644 "$repo_root/packaging/com.github.calendar_notifications_modal.desktop" \
+  "$DATA_DIR/applications/com.github.calendar_notifications_modal.desktop"
+install -Dm 0644 "$repo_root/packaging/icons/hicolor/scalable/apps/com.github.calendar_notifications_modal.svg" \
+  "$DATA_DIR/icons/hicolor/scalable/apps/com.github.calendar_notifications_modal.svg"
+install -Dm 0644 "$repo_root/packaging/com.github.calendar_notifications_modal.metainfo.xml" \
+  "$DATA_DIR/metainfo/com.github.calendar_notifications_modal.metainfo.xml"
 
 echo ">> Installing systemd user unit to $UNIT_DIR"
 mkdir -p "$UNIT_DIR"

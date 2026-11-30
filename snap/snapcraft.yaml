@@ -56,6 +56,7 @@ apps:
   calendar-notifications-modal:
     command: bin/calendar-notifications-modal-wrapper.sh
     extensions: [gnome]
+    common-id: com.github.calendar_notifications_modal
     environment:
       RUST_LOG: info
     plugs:
@@ -83,6 +84,9 @@ parts:
       rustup default stable
       cargo build --release --bin calendar-notifications-modal
       install -D -m 0755 target/release/calendar-notifications-modal $SNAPCRAFT_PART_INSTALL/bin/calendar-notifications-modal
+      install -D -m 0644 "$SNAPCRAFT_PROJECT_DIR/packaging/com.github.calendar_notifications_modal.desktop" "$SNAPCRAFT_PART_INSTALL/usr/share/applications/com.github.calendar_notifications_modal.desktop"
+      install -D -m 0644 "$SNAPCRAFT_PROJECT_DIR/packaging/icons/hicolor/scalable/apps/com.github.calendar_notifications_modal.svg" "$SNAPCRAFT_PART_INSTALL/usr/share/icons/hicolor/scalable/apps/com.github.calendar_notifications_modal.svg"
+      install -D -m 0644 "$SNAPCRAFT_PROJECT_DIR/packaging/com.github.calendar_notifications_modal.metainfo.xml" "$SNAPCRAFT_PART_INSTALL/usr/share/metainfo/com.github.calendar_notifications_modal.metainfo.xml"
 
   scripts:
     plugin: dump
